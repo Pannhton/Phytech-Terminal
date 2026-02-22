@@ -1,0 +1,158 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./xtermModule.css" />
+  <style>
+    @font-face {
+      font-family: "CyberTermThai";
+      src: url("./NotoSansThai-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    html, body, #terminal {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #0a0f14;
+      overflow: hidden;
+    }
+
+    .xterm {
+      padding: 8px;
+    }
+
+    #status {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      color: #90a4b3;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 12px;
+      user-select: none;
+      pointer-events: none;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="terminal"></div>
+  <div id="status">Initializing terminal renderer...</div>
+  <script src="./xtermBundle.js"></script>
+  <script>
+    const xtermModule = window.__cybertermXterm || {};
+    const Terminal = xtermModule.Terminal;
+    const FitAddon = xtermModule.FitAddon;
+    const statusEl = document.getElementById("status");
+
+    const post = (message) => {
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage(message);
+      }
+    };
+
+    const setStatus = (text) => {
+      if (!statusEl) return;
+      statusEl.textContent = text;
+    };
+
+    const hideStatus = () => {
+      if (!statusEl) return;
+      statusEl.style.display = "none";
+    };
+
+    try {
+      if (typeof Terminal === "undefined" || !FitAddon) {
+        throw new Error("xterm module not available");
+      }
+
+      const term = new Terminal({
+        convertEol: false,
+        cursorBlink: true,
+        allowTransparency: false,
+        customGlyphs: false,
+        rescaleOverlappingGlyphs: true,
+        fontSize: 14,
+        lineHeight: 1.28,
+        fontFamily:
+          "CyberTermThai, Cascadia Code, Cascadia Mono, Consolas, Leelawadee UI, Tahoma, monospace",
+        theme: {
+          background: "#0a0f14",
+          foreground: "#d5e2ee",
+          cursor: "#00ffd1",
+          selectionBackground: "rgba(0,184,255,0.35)",
+        },
+      });
+
+      const fitAddon = new FitAddon();
+      term.loadAddon(fitAddon);
+      term.open(document.getElementById("terminal"));
+
+      const emitResize = () => {
+        fitAddon.fit();
+        post({
+          type: "resize",
+          cols: term.cols,
+          rows: term.rows,
+          pixelWidth: window.innerWidth,
+          pixelHeight: window.innerHeight,
+        });
+      };
+
+      const focusTerminal = () => {
+        term.focus();
+        const textarea = term.textarea;
+        if (textarea) {
+          textarea.focus();
+          const end = textarea.value.length;
+          textarea.setSelectionRange(end, end);
+        }
+      };
+
+      const terminalRoot = document.getElementById("terminal");
+      if (terminalRoot) {
+        terminalRoot.addEventListener("mousedown", focusTerminal, true);
+        terminalRoot.addEventListener("pointerdown", focusTerminal, true);
+      }
+      window.addEventListener("focus", focusTerminal);
+
+      term.onData((data) => post({ type: "input", data }));
+      term.onTitleChange((title) => post({ type: "title", title: title }));
+      window.addEventListener("resize", emitResize);
+
+      window.cyberterm = {
+        write: (text) => term.write(text),
+        clear: () => term.clear(),
+        focus: () => focusTerminal(),
+        emitResize: emitResize,
+      };
+
+      hideStatus();
+      focusTerminal();
+      setTimeout(() => {
+        emitResize();
+        focusTerminal();
+        post({
+          type: "ready",
+          cols: term.cols,
+          rows: term.rows,
+          pixelWidth: window.innerWidth,
+          pixelHeight: window.innerHeight,
+        });
+      }, 0);
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      setStatus("Terminal init failed: " + message);
+      post({
+        type: "error",
+        message: message,
+      });
+    }
+  </script>
+</body>
+</html>
